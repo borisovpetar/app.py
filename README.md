@@ -77,7 +77,7 @@ Inside a container, Flask must listen on `0.0.0.0` so Docker can forward the pub
 
 ## Data collector
 
-The existing MON01 `monitor.py` collector is not included in this initial Compose package because its actual source file has not been supplied for inspection in this chat. The assignment requires the data collection component to be containerized as well. Add the real script and its dependencies before treating Task 3 as complete. Do not replace it with an invented collector without checking its current behaviour.
+The existing MON01 `monitor.py` collector is not included in this initial Compose package.
 
 ## Development and security notes
 
