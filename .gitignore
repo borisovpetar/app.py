@@ -1,7 +1,19 @@
+# Python environments and cache
 .venv/
 __pycache__/
+*.pyc
+
+# Credentials and environment configuration
 .env
+
+# Local database files
 *.db
 *.sqlite
 *.sqlite3
+
+# Application logs
 *.log
+
+# Temporary extracted files
+_extract/
+gitignore-additions.txt

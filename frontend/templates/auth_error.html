@@ -1,0 +1,3 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Sign-in error</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><main class="message-page"><div class="message-card"><p class="brand-kicker">THE KNOWLEDGE HUB</p><h1>Sign-in could not be completed</h1><p>{{ message }}</p><a class="refresh-button" href="{{ url_for('login') }}">Try again</a></div></main></body></html>

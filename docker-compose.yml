@@ -1,0 +1,90 @@
+services:
+  database:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DBNAME:-monitoring}
+      POSTGRES_USER: ${DBUSER:-khuser}
+      POSTGRES_PASSWORD: ${DBPASSWORD:?Set DBPASSWORD in the root .env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - database_network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DBHOST: database
+      DBNAME: ${DBNAME:-monitoring}
+      DBUSER: ${DBUSER:-khuser}
+      DBPASSWORD: ${DBPASSWORD:?Set DBPASSWORD in the root .env file}
+      SSLMODE: disable
+    ports:
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - frontend_network
+      - database_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./frontend/.env
+    environment:
+      BACKEND_API_URL: http://backend:5000
+      REDIRECT_URI: http://localhost:5001/getAToken
+      PORT: "5001"
+    ports:
+      - "127.0.0.1:5001:5001"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - frontend_network
+
+networks:
+  frontend_network:
+    driver: bridge
+  database_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    external: true
+    name: knowledgehub_pgdata

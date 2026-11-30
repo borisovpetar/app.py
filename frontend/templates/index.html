@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Hub | System Monitor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="masthead">
+        <div class="brand">
+            <div class="brand-mark">KH</div>
+            <div>
+                <p class="brand-kicker">THE KNOWLEDGE HUB</p>
+                <h1>System Monitor</h1>
+            </div>
+        </div>
+        <div class="header-meta">
+            <span class="header-label">INTERNAL TOOLS</span>
+            <span class="header-divider">/</span>
+            <span>{{ user.name }}</span>
+            <a class="signout-link" href="{{ url_for('logout') }}">Sign out</a>
+        </div>
+    </header>
+    <main class="shell">
+        <div class="page-heading">
+            <div>
+                <p class="breadcrumb">SYSTEMS <span>/</span> MONITORING</p>
+                <h2>Overview</h2>
+                <p class="intro">Current monitoring information from the Knowledge Hub infrastructure.</p>
+            </div>
+            <a class="refresh-button" href="{{ url_for('dashboard') }}"><span aria-hidden="true">↻</span> Refresh</a>
+        </div>
+        <section class="connection-strip">
+            <div class="connection-main">
+                <span class="status-light {{ 'is-online' if backend_online else 'is-offline' }}"></span>
+                <div>
+                    <p class="small-label">BACKEND API</p>
+                    <strong>{{ 'Connection established' if backend_online else 'Connection unavailable' }}</strong>
+                </div>
+            </div>
+            <span class="connection-state {{ 'state-online' if backend_online else 'state-offline' }}">
+                {{ 'ONLINE' if backend_online else 'OFFLINE' }}
+            </span>
+        </section>
+        <section class="stats" aria-label="Monitoring summary">
+            <article class="stat-box">
+                <p class="small-label">TOTAL MEASUREMENTS</p>
+                <p class="stat-number">{{ total_metrics }}</p>
+                <p class="stat-note">Records returned by the API</p>
+            </article>
+            <article class="stat-box">
+                <p class="small-label">MONITORED HOSTS</p>
+                <p class="stat-number">{{ total_hosts }}</p>
+                <p class="stat-note">Hosts represented in the data</p>
+            </article>
+            <article class="stat-box">
+                <p class="small-label">METRIC TYPES</p>
+                <p class="stat-number">{{ metric_types|length }}</p>
+                <p class="stat-note">{% if metric_types %}{{ metric_types|join(', ') }}{% else %}No metric types available{% endif %}</p>
+            </article>
+        </section>
+        <section class="data-panel">
+            <div class="panel-heading">
+                <div><p class="small-label">LIVE DATA</p><h3>Recent measurements</h3></div>
+                <span class="record-count">SHOWING UP TO 25 RECORDS</span>
+            </div>
+            {% if metrics %}
+                <div class="table-scroll">
+                    <table>
+                        <thead><tr><th>Timestamp</th><th>Hostname</th><th>Metric</th><th class="numeric">Value</th></tr></thead>
+                        <tbody>
+                        {% for item in metrics %}
+                            <tr>
+                                <td class="timestamp">{{ item.timestamp|default('Not supplied', true)|replace('T', ' ')|replace('+00:00', ' UTC') }}</td>
+                                <td>{{ item.hostname|default('Unknown', true) }}</td>
+                                <td><span class="metric-name">{{ item.metric|default('Unknown', true) }}</span></td>
+                                <td class="numeric">{{ '%.2f'|format(item.value|float) }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <div class="empty-icon">!</div><h4>No measurements to display</h4>
+                    <p>{% if backend_online %}The API is reachable, but no monitoring measurements were returned.{% else %}The dashboard is running, but the backend API could not be reached. Check that the backend and its database are running.{% endif %}</p>
+                </div>
+            {% endif %}
+        </section>
+        <footer class="page-footer">
+            <span>KNOWLEDGE HUB · SYSTEM MONITOR</span>
+            <span>AUTHENTICATED SESSION</span>
+        </footer>
+    </main>
+</body>
+</html>
