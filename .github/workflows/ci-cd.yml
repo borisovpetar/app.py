@@ -1,0 +1,135 @@
+name: Knowledge Hub CI-CD
+
+# Automatically run on changes to main; also allow a manual run.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-build-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: acrcs2kh4437
+      AZURE_RESOURCE_GROUP: RG-CS2-Network
+      AZURE_CORE_OUTPUT: none
+
+    # An isolated PostgreSQL instance for CI, not the live Azure database.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: monitoring
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d monitoring"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt -r frontend/requirements.txt
+
+      # Verify the existing API against a real temporary database.
+      - name: Test backend health, validation and database integration
+        env:
+          DBHOST: 127.0.0.1
+          DBNAME: monitoring
+          DBUSER: ci_user
+          DBPASSWORD: ci_test_only
+          SSLMODE: disable
+        run: |
+          python - <<'PY'
+          from app import app, init_db
+          init_db()
+          with app.test_client() as client:
+              response = client.get('/health')
+              assert response.status_code == 200 and response.json['status'] == 'ok', response.data
+              assert client.post('/metrics', json={'hostname': 'CI-TEST'}).status_code == 400
+              assert client.post('/metrics', json={'hostname': 'CI-TEST', 'metric': 'cpu', 'value': 'bad'}).status_code == 400
+              response = client.post('/metrics', json={'hostname': 'CI-TEST', 'metric': 'cpu', 'value': 42.5})
+              assert response.status_code == 201, response.data
+              response = client.get('/metrics')
+              assert response.status_code == 200, response.data
+              assert any(m['hostname'] == 'CI-TEST' and m['metric'] == 'cpu' and m['value'] == 42.5 for m in response.json)
+          print('PASS: API health, invalid input, database write and readback')
+          PY
+
+      # Local tests only: no real Entra credentials or Microsoft login needed.
+      - name: Test frontend health and unauthenticated access
+        working-directory: frontend
+        env:
+          CLIENT_ID: 00000000-0000-0000-0000-000000000001
+          TENANT_ID: 00000000-0000-0000-0000-000000000002
+          CLIENT_SECRET: ci_test_only
+          FLASK_SECRET_KEY: ci_test_only_not_for_deployment
+          ALLOWED_USERS: ci@example.invalid
+        run: |
+          python - <<'PY'
+          from app import app
+          with app.test_client() as client:
+              assert client.get('/health').status_code == 200
+              response = client.get('/')
+              assert response.status_code == 302 and response.headers['Location'].endswith('/login'), response.data
+          print('PASS: Frontend health and unauthenticated redirect')
+          PY
+
+      - name: Build all application images
+        run: |
+          docker build -t knowledgehub-backend:"$GITHUB_SHA" .
+          docker build -t knowledgehub-frontend:"$GITHUB_SHA" ./frontend
+          docker build -t knowledgehub-collector:"$GITHUB_SHA" ./collector
+
+      # Enable this stage only after configuring the Azure federated identity.
+      - name: Sign in to Azure using OIDC
+        if: ${{ github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Push versioned images to Azure Container Registry
+        if: ${{ github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
+        run: |
+          az acr login --name "$ACR_NAME"
+          for component in backend frontend collector; do
+            source="knowledgehub-$component:$GITHUB_SHA"
+            target="$ACR_NAME.azurecr.io/$source"
+            docker tag "$source" "$target"
+            docker push "$target"
+          done
+
+      # Existing Container Apps only. Enable after provisioning and testing
+      # cloud networking, runtime credentials and registry pull permissions.
+      # The Docker-socket collector is local-only; never deploy it to ACA.
+      - name: Deploy backend and frontend to Azure Container Apps
+        if: ${{ github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' && vars.DEPLOY_AZURE == 'true' }}
+        env:
+          BACKEND_APP: ${{ vars.AZURE_BACKEND_APP }}
+          FRONTEND_APP: ${{ vars.AZURE_FRONTEND_APP }}
+        run: |
+          test -n "$BACKEND_APP" && test -n "$FRONTEND_APP" || { echo 'Set both Container App names'; exit 1; }
+          az containerapp update --resource-group "$AZURE_RESOURCE_GROUP" --name "$BACKEND_APP" --image "$ACR_NAME.azurecr.io/knowledgehub-backend:$GITHUB_SHA"
+          az containerapp update --resource-group "$AZURE_RESOURCE_GROUP" --name "$FRONTEND_APP" --image "$ACR_NAME.azurecr.io/knowledgehub-frontend:$GITHUB_SHA"

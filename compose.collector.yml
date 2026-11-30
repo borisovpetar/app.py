@@ -1,0 +1,14 @@
+services:
+  collector:
+    build: ./collector
+    profiles: [monitoring]
+    environment:
+      BACKEND_API_URL: http://backend:5000
+      COLLECTOR_PROJECT: ${COMPOSE_PROJECT_NAME:-apppy}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - frontend_network
+    depends_on:
+      backend:
+        condition: service_healthy

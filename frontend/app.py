@@ -38,7 +38,7 @@ if not ALLOWED_USERS:
     raise RuntimeError("Set ALLOWED_USERS in frontend/.env to at least one authorised work or school email address.")
 
 AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
-SCOPES = ["openid", "profile", "email"]
+SCOPES = ["email"]
 app.secret_key = FLASK_SECRET_KEY
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -138,7 +138,7 @@ def get_a_token():
     session.pop("auth_flow", None)
 
     if "error" in result:
-        app.logger.warning("Entra ID sign-in failed: %s", result.get("error"))
+        app.logger.warning("Entra ID sign-in failed: %s", result.get("error_codes"))
         return render_template(
             "auth_error.html",
             message="Microsoft Entra ID could not complete sign-in. Check the account and app registration.",
